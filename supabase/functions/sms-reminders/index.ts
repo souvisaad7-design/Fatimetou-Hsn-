@@ -5,7 +5,8 @@
  * من يستدعيها:
  *  - المهمة المجدولة (pg_cron كل ساعة) مع الترويسة x-cron-secret (سرّ عشوائي محفوظ مشفّراً في Supabase Vault) → action: "scheduled"
  *    ترسل فقط إذا كان الإرسال التلقائي مفعّلاً، وحلّ يوم الإرسال وساعته، ولم تُكمَل دفعة هذا الشهر.
- *  - لوحة الإدارة بحساب عضو في اللجنة (JWT) → status | test | run | retry
+ *  - لوحة الإدارة بحساب عضو في اللجنة (JWT) → status | test | run | retry | audience | broadcast_all | resume_broadcast
+ *    (رسالة لجميع الأعضاء والمنتسبين: المنتسبون المعتمدون + أعضاء موقع الجمعية من قاعدتها، رسالة واحدة لكل رقم)
  *
  * منع التكرار: الدالة sms_claim_reminders في قاعدة البيانات «تحجز» رسالة واحدة لكل منتسب عن كل شهر
  * (فهرس فريد)، ولا تُرسَل إلا الرسائل المحجوزة حديثاً. إعادة التشغيل لا ترسل شيئاً مكرراً.
@@ -210,6 +211,71 @@ async function runMonth(db: SupabaseClient, provider: Provider, month: string) {
   return summary;
 }
 
+/* ======================= رسالة لجميع الأعضاء والمنتسبين ======================= */
+type Recipient = { phone: string; name: string; source: "portal" | "association" };
+const local8 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-8);
+
+/** المستلمون: المنتسبون المعتمدون في البوابة + أعضاء موقع الجمعية (بلا تكرار: رسالة واحدة لكل رقم) */
+async function loadAudience(db: SupabaseClient) {
+  const seen = new Map<string, Recipient>();
+  const { data: members, error } = await db.from("members").select("full_name, phone").eq("status", "approved");
+  if (error) throw new Error(`تعذّر قراءة المنتسبين: ${error.message}`);
+  for (const m of members ?? []) {
+    const p = local8(m.phone);
+    if (validPhone(p) && !seen.has(p)) seen.set(p, { phone: p, name: String(m.full_name ?? "").slice(0, 160), source: "portal" });
+  }
+  const portal = seen.size;
+
+  let association = 0, assocTotal = 0, assocError: string | null = null, assocLinked = false;
+  const { data: cfg } = await db.rpc("assoc_link_config");
+  if (cfg?.url && cfg?.key && cfg?.secret) {
+    assocLinked = true;
+    try {
+      const key = String(cfg.key);
+      const headers: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
+      if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`;
+      const res = await withTimeout(fetch(`${cfg.url}/rest/v1/rpc/portal_member_phones`, { method: "POST", headers, body: JSON.stringify({ p_secret: cfg.secret }) }));
+      const text = await res.text();
+      if (!res.ok) {
+        assocError = /unauthorized|رمز/i.test(text) ? "رمز الربط لا يطابق ما في قاعدة موقع الجمعية"
+          : /could not find|PGRST202|does not exist/i.test(text) ? "لم يُنشأ كود الربط في قاعدة موقع الجمعية بعد"
+          : `قاعدة موقع الجمعية ردّت بخطأ (${res.status}): ${text.slice(0, 160)}`;
+      } else {
+        const rows = JSON.parse(text) as Array<{ name: string | null; phone: string | null }>;
+        assocTotal = rows.length;
+        for (const r of rows) {
+          const p = local8(r.phone);
+          if (validPhone(p) && !seen.has(p)) { seen.set(p, { phone: p, name: String(r.name ?? "").slice(0, 160), source: "association" }); association++; }
+        }
+      }
+    } catch (e) {
+      assocError = `تعذّر الاتصال بقاعدة موقع الجمعية: ${(e as Error).message}`;
+    }
+  }
+  return { list: [...seen.values()], portal, association, assocTotal, assocLinked, assocError };
+}
+
+/** إرسال الرسائل المنتظرة في دفعة جماعية (ضمن وقت محدد؛ ما يبقى يُكمَل بزر «متابعة الإرسال») */
+async function sendBroadcast(db: SupabaseClient, provider: Provider, id: string) {
+  const started = Date.now();
+  let sent = 0, failed = 0;
+  while (Date.now() - started < 110_000) {
+    const { data: rows, error } = await db.from("sms_messages").select("id, phone, body, attempts")
+      .eq("broadcast_id", id).eq("kind", "broadcast").eq("status", "pending").limit(50);
+    if (error) throw new Error(error.message);
+    if (!rows?.length) break;
+    for (const row of rows) {
+      if (Date.now() - started >= 110_000) break;
+      if (await deliver(db, provider, row)) sent++; else failed++;
+      await sleep(provider.name === "chinguisoft" ? 400 : 150);
+    }
+  }
+  const { count: remaining } = await db.from("sms_messages").select("id", { count: "exact", head: true })
+    .eq("broadcast_id", id).eq("kind", "broadcast").eq("status", "pending");
+  if (!remaining) await db.from("sms_broadcasts").update({ status: "done", finished_at: new Date().toISOString() }).eq("id", id);
+  return { id, sent, failed, remaining: remaining ?? 0 };
+}
+
 /** هل المستخدم صاحب الطلب عضو في اللجنة؟ (من حسابه في قاعدة البيانات) */
 async function adminUser(req: Request): Promise<string | null> {
   const auth = req.headers.get("Authorization") ?? "";
@@ -279,6 +345,45 @@ Deno.serve(async (req) => {
       if (body.confirm !== true) return json({ error: "يلزم تأكيد صريح للإرسال الجماعي" }, 400);
       if (!provider.configured) return json({ error: "لم يُضبط مزوّد الرسائل بعد" }, 400);
       return json(await runMonth(db, provider, monthOf()));
+    }
+
+    if (action === "audience") {
+      const a = await loadAudience(db);
+      const { data: last } = await db.from("sms_broadcasts").select("*").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      let lastRemaining = 0;
+      if (last && last.status !== "done") {
+        const { count } = await db.from("sms_messages").select("id", { count: "exact", head: true }).eq("broadcast_id", last.id).eq("status", "pending");
+        lastRemaining = count ?? 0;
+      }
+      return json({ total: a.list.length, portal: a.portal, association: a.association, assocTotal: a.assocTotal, assocLinked: a.assocLinked, assocError: a.assocError, last, lastRemaining });
+    }
+
+    if (action === "broadcast_all") {
+      if (body.confirm !== true) return json({ error: "يلزم تأكيد صريح للإرسال الجماعي" }, 400);
+      if (!provider.configured) return json({ error: "لم يُضبط مزوّد الرسائل بعد" }, 400);
+      const a = await loadAudience(db);
+      if (a.assocError && body.ignoreAssocError !== true) return json({ error: a.assocError }, 400);
+      if (!a.list.length) return json({ error: "لا يوجد مستلمون" }, 400);
+      const { data: s } = await db.from("sms_settings").select("template").eq("id", true).single();
+      const { data: b, error: bErr } = await db.from("sms_broadcasts")
+        .insert({ total: a.list.length, portal_count: a.portal, association_count: a.association, created_by: userId }).select("id").single();
+      if (bErr) throw new Error(bErr.message);
+      const rows = a.list.map((r) => ({
+        kind: "broadcast", broadcast_id: b.id, phone: r.phone, network: networkOf(r.phone), recipient_name: r.name || null, source: r.source,
+        body: fill(s?.template ?? "", r.name || "العضو", monthOf()), created_by: userId,
+      }));
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await db.from("sms_messages").insert(rows.slice(i, i + 500));
+        if (error) throw new Error(`تعذّر تجهيز الرسائل: ${error.message}`);
+      }
+      return json({ total: rows.length, ...(await sendBroadcast(db, provider, b.id)) });
+    }
+
+    if (action === "resume_broadcast") {
+      if (!provider.configured) return json({ error: "لم يُضبط مزوّد الرسائل بعد" }, 400);
+      const id = String(body.id ?? "");
+      if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "دفعة غير صحيحة" }, 400);
+      return json(await sendBroadcast(db, provider, id));
     }
 
     if (action === "retry") {

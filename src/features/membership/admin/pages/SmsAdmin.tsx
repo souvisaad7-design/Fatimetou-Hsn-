@@ -20,10 +20,13 @@ interface SmsSettings {
   last_run_summary: Record<string, unknown> | null;
   provider: string | null;
   provider_updated_at: string | null;
+  assoc_url: string | null;
+  assoc_connected_at: string | null;
 }
 interface SmsMessage {
   id: string;
-  kind: "reminder" | "test";
+  kind: "reminder" | "test" | "broadcast";
+  recipient_name?: string | null;
   member_id: string | null;
   month: string | null;
   phone: string;
@@ -35,6 +38,10 @@ interface SmsMessage {
   attempts: number;
   created_at: string;
   sent_at: string | null;
+}
+interface Audience {
+  total: number; portal: number; association: number; assocTotal: number; assocLinked: boolean; assocError: string | null;
+  last: { id: string; total: number; status: "sending" | "done"; created_at: string } | null; lastRemaining: number;
 }
 interface ServerStatus {
   provider: string;
@@ -89,6 +96,10 @@ export function SmsAdmin() {
   const [running, setRunning] = useState(false);
   const [keys, setKeys] = useState({ key: "", token: "", show: false, busy: false, editing: false });
   const [filter, setFilter] = useState<"" | SmsMessage["status"]>("");
+  const [audience, setAudience] = useState<Audience | null>(null);
+  const [audBusy, setAudBusy] = useState(false);
+  const [link, setLink] = useState({ url: "https://joujqvodvgdhykkcyumj.supabase.co", key: "", secret: "", busy: false, editing: false });
+  const [bcBusy, setBcBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -187,6 +198,41 @@ export function SmsAdmin() {
       await load();
     } catch (err) {
       toast((err as Error).message);
+    }
+  };
+
+  const refreshAudience = async () => {
+    setAudBusy(true);
+    try { setAudience(await callServer<Audience>({ action: "audience" })); } catch (err) { toast((err as Error).message); } finally { setAudBusy(false); }
+  };
+
+  const saveLink = async () => {
+    setLink((l) => ({ ...l, busy: true }));
+    try {
+      const { error } = await supabase.rpc("assoc_set_link", { p_url: link.url, p_key: link.key, p_secret: link.secret });
+      if (error) throw error;
+      setLink({ url: link.url, key: "", secret: "", busy: false, editing: false });
+      toast("تم ربط قاعدة موقع الجمعية");
+      await load();
+      await refreshAudience();
+    } catch (err) {
+      setLink((l) => ({ ...l, busy: false }));
+      toast(errorMessage(err));
+    }
+  };
+
+  const sendAll = async (resumeId?: string) => {
+    setBcBusy(true);
+    try {
+      const res = await callServer<{ total?: number; sent: number; failed: number; remaining: number }>(
+        resumeId ? { action: "resume_broadcast", id: resumeId } : { action: "broadcast_all", confirm: true });
+      toast(`أُرسلت ${res.sent} رسالة، وفشلت ${res.failed}${res.remaining ? ` — بقيت ${res.remaining}: اضغط «متابعة الإرسال»` : " — اكتمل الإرسال ✅"}`);
+      await load();
+      await refreshAudience();
+    } catch (err) {
+      toast((err as Error).message);
+    } finally {
+      setBcBusy(false);
     }
   };
 
@@ -353,6 +399,55 @@ export function SmsAdmin() {
         </div>
       </div>
 
+      {/* رسالة لجميع الأعضاء والمنتسبين */}
+      <Card title="رسالة لجميع الأعضاء والمنتسبين" actions={<Button small variant="ghost" icon="retry" disabled={audBusy} onClick={() => void refreshAudience()}>{audBusy ? "جارٍ العدّ..." : "تحديث الأعداد"}</Button>}>
+        <p className="ad-muted ad-small">
+          تصل الرسالة إلى <b>المنتسبين المعتمدين</b> في البوابة + <b>أعضاء موقع الجمعية</b> (جدولا association_members و users في قاعدة موقع الجمعية).
+          من هو في أكثر من قائمة تصله <b>رسالة واحدة فقط</b>. {server?.fixedTemplate ? "النص هو نص حملة Chinguisoft المضبوط في حسابكم (التذكير)." : ""}
+        </p>
+
+        {settings.assoc_connected_at && !link.editing ? (
+          <div className="ad-toolbar ad-mt">
+            <Badge tone="ok">✓ قاعدة موقع الجمعية مربوطة</Badge>
+            <span className="ad-muted ad-small" dir="ltr">{settings.assoc_url}</span>
+            <Button small variant="ghost" icon="edit" onClick={() => setLink({ ...link, editing: true })}>تغيير الربط</Button>
+          </div>
+        ) : (
+          <div className="ui-form ad-mt">
+            <p className="ui-field--full ad-muted ad-small">
+              1) شغّل «كود الربط» في قاعدة موقع الجمعية (SQL Editor) وانسخ <b>رمز الربط</b> الذي يظهر. 2) من قاعدة موقع الجمعية: <b>Project Settings ← API Keys</b> انسخ المفتاح العام (<b>anon</b> أو <b>publishable</b>). 3) الصقهما هنا.
+            </p>
+            <Field label="رابط قاعدة موقع الجمعية" full>{(id) => <input id={id} dir="ltr" value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value.trim() })} />}</Field>
+            <Field label="المفتاح العام (anon / publishable)">{(id) => <input id={id} dir="ltr" value={link.key} autoComplete="off" spellCheck={false} onChange={(e) => setLink({ ...link, key: e.target.value })} />}</Field>
+            <Field label="رمز الربط (48 حرفاً)">{(id) => <input id={id} dir="ltr" type="password" value={link.secret} autoComplete="new-password" spellCheck={false} onChange={(e) => setLink({ ...link, secret: e.target.value })} />}</Field>
+            <div className="ui-field--full ad-toolbar">
+              <Button icon="check" disabled={link.busy || link.key.trim().length < 20 || link.secret.replace(/\s/g, "").length !== 48} onClick={() => void saveLink()}>{link.busy ? "جارٍ الحفظ..." : "حفظ وربط"}</Button>
+              {link.editing && <Button variant="ghost" onClick={() => setLink({ ...link, key: "", secret: "", editing: false })}>إلغاء</Button>}
+            </div>
+          </div>
+        )}
+
+        {audience ? (
+          <div className="ad-stats ad-mt">
+            <div className="ui-stat"><span className="ui-stat__label">المجموع (بلا تكرار)</span><strong className="ui-stat__value num">{audience.total}</strong><span className="ui-stat__sub">رقم سيستلم الرسالة</span></div>
+            <div className="ui-stat"><span className="ui-stat__label">منتسبو البوابة</span><strong className="ui-stat__value num">{audience.portal}</strong><span className="ui-stat__sub">المعتمدون</span></div>
+            <div className="ui-stat"><span className="ui-stat__label">من موقع الجمعية</span><strong className="ui-stat__value num">{audience.association}</strong><span className="ui-stat__sub">إضافيون (من <span className="num">{audience.assocTotal}</span> رقماً هناك)</span></div>
+          </div>
+        ) : <p className="ad-muted ad-small ad-mt">اضغط «تحديث الأعداد» لمعرفة عدد المستلمين قبل الإرسال.</p>}
+        {audience?.assocError && <Notice tone="warn">{audience.assocError}</Notice>}
+        {audience && !audience.assocLinked && <Notice tone="warn">قاعدة موقع الجمعية غير مربوطة بعد: سيُرسل الآن للمنتسبين فقط.</Notice>}
+
+        <div className="ad-toolbar ad-mt">
+          <ConfirmButton label={bcBusy ? "جارٍ الإرسال..." : `إرسال الرسالة للجميع${audience ? ` (${audience.total})` : ""}`}
+            confirmLabel={`تأكيد الإرسال إلى ${audience?.total ?? "الجميع"}`} variant="ghost" icon="send" small={false}
+            onConfirm={() => { if (!bcBusy && providerReady) void sendAll(); else if (!providerReady) toast("اربط مزوّد الرسائل أولاً"); }} />
+          {audience?.last && audience.last.status !== "done" && audience.lastRemaining > 0 && (
+            <Button variant="pink" icon="send" disabled={bcBusy} onClick={() => void sendAll(audience.last!.id)}>متابعة الإرسال (بقي <span className="num">{audience.lastRemaining}</span>)</Button>
+          )}
+        </div>
+        <p className="ad-muted ad-small">كل ضغطة ترسل حوالي 250 رسالة؛ إن كان العدد أكبر يظهر زر «متابعة الإرسال» لإكمال الباقي دون تكرار.</p>
+      </Card>
+
       {/* السجل */}
       <Card title="سجل الإرسال" actions={
         <div className="ad-filters" style={{ margin: 0 }}>
@@ -371,8 +466,8 @@ export function SmsAdmin() {
                 {shown.map((m) => (
                   <tr key={m.id}>
                     <td className="num">{dateTime(m.sent_at ?? m.created_at)}</td>
-                    <td>{m.kind === "test" ? "تجريبية" : "تذكير"}</td>
-                    <td>{memberName(m.member_id) ?? "—"} <span className="ad-muted num" dir="ltr">{m.phone}</span></td>
+                    <td>{m.kind === "test" ? "تجريبية" : m.kind === "broadcast" ? "للجميع" : "تذكير"}</td>
+                    <td>{memberName(m.member_id) ?? m.recipient_name ?? "—"} <span className="ad-muted num" dir="ltr">{m.phone}</span></td>
                     <td>{m.network ? NETWORK[m.network] ?? m.network : "—"}</td>
                     <td>{m.month ? monthLabel(m.month) : "—"}</td>
                     <td><Badge tone={STATUS[m.status].tone}>{STATUS[m.status].label}</Badge>{m.attempts > 1 && <span className="ad-muted ad-small num"> ×{m.attempts}</span>}</td>
