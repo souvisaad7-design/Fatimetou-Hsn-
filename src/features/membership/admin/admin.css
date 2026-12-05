@@ -18,7 +18,7 @@
 .ad-side__brand img { border-radius: 10px; }
 .ad-side__brand b { display: block; font-family: var(--f-display); font-size: 1.05rem; }
 .ad-side__brand small { color: var(--pink); font-size: 0.78rem; }
-.ad-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; overflow-y: auto; }
+.ad-nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .ad-nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; color: rgba(255,255,255,.78); text-decoration: none; font-weight: 600; font-size: 0.95rem; }
 .ad-nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
 .ad-nav a.is-active { background: var(--pink); color: var(--navy); }
@@ -37,7 +37,7 @@
 @media (max-width: 900px) {
   .ad { grid-template-columns: 1fr; }
   .ad-menu-btn { display: inline-grid; }
-  .ad-side { position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 50; width: min(84vw, 280px); transform: translateX(100%); transition: transform 0.25s ease; }
+  .ad-side { position: fixed; inset-block: 0; height: 100dvh; max-height: 100dvh; inset-inline-start: 0; z-index: 50; width: min(84vw, 280px); transform: translateX(100%); transition: transform 0.25s ease; }
   .ad-side.is-open { transform: none; box-shadow: var(--shadow); }
   .ad-scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 40; }
 }
@@ -337,3 +337,7 @@ button.ui-month { font: inherit; cursor: pointer; }
   .pd-table .pd-actions { grid-area: act; justify-content: flex-start; margin-top: 4px; }
   .ui-table.pd-table tr.pd-paid { background: color-mix(in srgb, var(--ok, #2e7d32) 7%, transparent); border-radius: 12px; }
 }
+@media (max-width: 720px) {
+  .am-table tr { grid-template-areas: "name pay" "phone phone" "src src" "act act"; grid-template-columns: 1fr auto; }
+}
+.pd-phone a { color: inherit; text-decoration: none; }

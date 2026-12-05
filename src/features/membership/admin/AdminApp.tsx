@@ -19,6 +19,7 @@ import { RequestsAdmin } from "./pages/RequestsAdmin";
 import { SettingsAdmin } from "./pages/SettingsAdmin";
 import { SmsAdmin } from "./pages/SmsAdmin";
 import { PaymentDirectory } from "./pages/PaymentDirectory";
+import { AssocMembers } from "./pages/AssocMembers";
 import { WhatsAppAdmin } from "./pages/WhatsAppAdmin";
 import { LiveAdmin } from "./pages/LiveAdmin";
 import { SiteAdmin } from "./pages/SiteAdmin";
@@ -37,6 +38,7 @@ const NAV: Array<{ id: string; label: string; icon: IconName; supervisor?: boole
   { id: "live", label: "البث المباشر", icon: "play" },
   { id: "requests", label: "الطلبات", icon: "inbox", supervisor: true },
   { id: "members", label: "المنتسبون", icon: "users" },
+  { id: "assoc", label: "الأعضاء", icon: "users" },
   { id: "payments", label: "الانتساب الشهري", icon: "wallet" },
   { id: "lists", label: "القوائم والمشرفون", icon: "list" },
   { id: "campaigns", label: "الحملات والتبرعات", icon: "megaphone" },
@@ -207,7 +209,7 @@ function AdminShell({ session, onLogout }: { session: Session; onLogout: () => v
           </div>
         </header>
         {adding && <MemberFormModal onClose={() => setAdding(false)} />}
-        {addingMember && <AddMemberModal onClose={(saved) => { setAddingMember(false); if (saved && current.id !== "paydir") go("paydir"); else if (saved) window.dispatchEvent(new Event("awn:paydir-reload")); }} />}
+        {addingMember && <AddMemberModal onClose={(saved) => { setAddingMember(false); if (saved && current.id !== "paydir" && current.id !== "assoc") go("assoc"); else if (saved) window.dispatchEvent(new Event("awn:paydir-reload")); }} />}
         <main className="ad-content">
           {current.id === "mylist" ? <MyList fixedListId={supervisor} />
             : current.id === "reminders" ? <Reminders fixedListId={supervisor} />
@@ -219,6 +221,7 @@ function AdminShell({ session, onLogout }: { session: Session; onLogout: () => v
             : current.id === "settings" ? <SettingsAdmin />
             : current.id === "sms" ? <SmsAdmin />
             : current.id === "paydir" ? <PaymentDirectory />
+            : current.id === "assoc" ? <AssocMembers />
             : current.id === "whatsapp" ? <WhatsAppAdmin />
             : current.id === "live" ? <LiveAdmin />
             : current.id === "site" ? <SiteAdmin />
