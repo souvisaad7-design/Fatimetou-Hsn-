@@ -22,6 +22,7 @@ interface SmsSettings {
   provider_updated_at: string | null;
   assoc_url: string | null;
   assoc_connected_at: string | null;
+  auto_scope?: "unpaid" | "all";
 }
 interface SmsMessage {
   id: string;
@@ -323,6 +324,20 @@ export function SmsAdmin() {
               <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
               <span><b>تفعيل الإرسال التلقائي</b><br /><span className="ad-muted ad-small">يُرسَل التذكير مرة واحدة في الشهر لكل منتسب معتمد لم يسدد، ولا يتكرر أبداً لنفس الشهر.</span></span>
             </label>
+            <fieldset className="ui-field--full ad-scope">
+              <legend><b>من يستلم التذكير الشهري التلقائي؟</b></legend>
+              {([["unpaid", "المنتسبون الذين لم يدفعوا فقط", "منتسبو البوابة المعتمدون الذين لم يسددوا رسوم الشهر."],
+                 ["all", "جميع الأعضاء والمنتسبين", "منتسبو البوابة الذين لم يدفعوا + كل أعضاء موقع الجمعية (association_members و users)، رسالة واحدة لكل رقم."]] as const).map(([v, label, hint]) => (
+                <label key={v} className="ui-check">
+                  <input type="radio" name="auto-scope" checked={(settings.auto_scope ?? "unpaid") === v} disabled={v === "all" && !settings.assoc_connected_at}
+                    onChange={async () => {
+                      const { error } = await supabase.rpc("set_sms_auto_scope", { p_scope: v });
+                      if (error) toast(errorMessage(error)); else { toast("تم الحفظ"); await load(); }
+                    }} />
+                  <span><b>{label}</b><br /><span className="ad-muted ad-small">{hint}{v === "all" && !settings.assoc_connected_at ? " (اربط قاعدة موقع الجمعية أولاً)" : ""}</span></span>
+                </label>
+              ))}
+            </fieldset>
             <Field label="يوم الإرسال من كل شهر">
               {(id) => (
                 <select id={id} value={form.day} onChange={(e) => setForm({ ...form, day: Number(e.target.value) })}>

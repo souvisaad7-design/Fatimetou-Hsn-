@@ -296,3 +296,5 @@ button.ui-month { font: inherit; cursor: pointer; }
 .ad-wa-count { display: flex; align-items: baseline; gap: 6px; align-self: end; padding-bottom: 10px; }
 .ad-wa-count b { font-size: 1.4rem; }
 .ad-wa-body { max-width: 380px; white-space: pre-line; font-size: 0.86rem; }
+.ad-scope { border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: grid; gap: 8px; margin: 0; }
+.ad-scope legend { padding: 0 6px; font-size: .9rem; }

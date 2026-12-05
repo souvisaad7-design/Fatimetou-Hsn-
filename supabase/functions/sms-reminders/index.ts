@@ -5,6 +5,7 @@
  * من يستدعيها:
  *  - المهمة المجدولة (pg_cron كل ساعة) مع الترويسة x-cron-secret (سرّ عشوائي محفوظ مشفّراً في Supabase Vault) → action: "scheduled"
  *    ترسل فقط إذا كان الإرسال التلقائي مفعّلاً، وحلّ يوم الإرسال وساعته، ولم تُكمَل دفعة هذا الشهر.
+ *    auto_scope = "all": التذكير يصل لكل الأعضاء والمنتسبين (البوابة + موقع الجمعية) عدا من دفع هذا الشهر، ويُكمَل في الساعات التالية.
  *  - لوحة الإدارة بحساب عضو في اللجنة (JWT) → status | test | run | retry | audience | broadcast_all | resume_broadcast
  *    (رسالة لجميع الأعضاء والمنتسبين: المنتسبون المعتمدون + أعضاء موقع الجمعية من قاعدتها، رسالة واحدة لكل رقم)
  *
@@ -216,11 +217,19 @@ type Recipient = { phone: string; name: string; source: "portal" | "association"
 const local8 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-8);
 
 /** المستلمون: المنتسبون المعتمدون في البوابة + أعضاء موقع الجمعية (بلا تكرار: رسالة واحدة لكل رقم) */
-async function loadAudience(db: SupabaseClient) {
+async function loadAudience(db: SupabaseClient, opts: { unpaidMonth?: string } = {}) {
   const seen = new Map<string, Recipient>();
-  const { data: members, error } = await db.from("members").select("full_name, phone").eq("status", "approved");
+  const { data: members, error } = await db.from("members").select("id, full_name, phone").eq("status", "approved");
   if (error) throw new Error(`تعذّر قراءة المنتسبين: ${error.message}`);
+  // للتذكير الشهري: لا نذكّر منتسباً دفع هذا الشهر (دفعة مؤكدة أو قيد التأكيد)
+  const paid = new Set<string>();
+  if (opts.unpaidMonth) {
+    const { data: pays } = await db.from("payments").select("member_id").eq("month", opts.unpaidMonth).in("status", ["confirmed", "pending"]);
+    for (const p of pays ?? []) paid.add(String(p.member_id));
+  }
+  const paidPhones = new Set<string>();
   for (const m of members ?? []) {
+    if (paid.has(String(m.id))) { paidPhones.add(local8(m.phone)); continue; }
     const p = local8(m.phone);
     if (validPhone(p) && !seen.has(p)) seen.set(p, { phone: p, name: String(m.full_name ?? "").slice(0, 160), source: "portal" });
   }
@@ -245,7 +254,7 @@ async function loadAudience(db: SupabaseClient) {
         assocTotal = rows.length;
         for (const r of rows) {
           const p = local8(r.phone);
-          if (validPhone(p) && !seen.has(p)) { seen.set(p, { phone: p, name: String(r.name ?? "").slice(0, 160), source: "association" }); association++; }
+          if (validPhone(p) && !seen.has(p) && !paidPhones.has(p)) { seen.set(p, { phone: p, name: String(r.name ?? "").slice(0, 160), source: "association" }); association++; }
         }
       }
     } catch (e) {
@@ -274,6 +283,37 @@ async function sendBroadcast(db: SupabaseClient, provider: Provider, id: string)
     .eq("broadcast_id", id).eq("kind", "broadcast").eq("status", "pending");
   if (!remaining) await db.from("sms_broadcasts").update({ status: "done", finished_at: new Date().toISOString() }).eq("id", id);
   return { id, sent, failed, remaining: remaining ?? 0 };
+}
+
+/** التذكير الشهري التلقائي لجميع الأعضاء والمنتسبين (auto_scope = all) */
+async function runMonthAll(db: SupabaseClient, provider: Provider, month: string, template: string) {
+  const { data: existing } = await db.from("sms_broadcasts").select("id, status").eq("auto", true).eq("month", month).maybeSingle();
+  let id = existing?.id as string | undefined;
+  let total = 0;
+  if (!id) {
+    const a = await loadAudience(db, { unpaidMonth: month });
+    if (a.assocError) console.error("قاعدة موقع الجمعية:", a.assocError); // نرسل لمن نستطيع (المنتسبين) ونسجّل السبب
+    const { data: b, error } = await db.from("sms_broadcasts")
+      .insert({ total: a.list.length, portal_count: a.portal, association_count: a.association, month, auto: true }).select("id").single();
+    if (error) {
+      if (error.code === "23505") return { skipped: "دفعة هذا الشهر قيد الإنشاء" };
+      throw new Error(error.message);
+    }
+    id = b.id as string;
+    total = a.list.length;
+    const rows = a.list.map((r) => ({
+      kind: "broadcast", broadcast_id: id, phone: r.phone, network: networkOf(r.phone), recipient_name: r.name || null, source: r.source,
+      body: fill(template, r.name || "العضو", month),
+    }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error: insErr } = await db.from("sms_messages").insert(rows.slice(i, i + 500));
+      if (insErr) throw new Error(`تعذّر تجهيز الرسائل: ${insErr.message}`);
+    }
+  }
+  const r = await sendBroadcast(db, provider, id);
+  const summary = { month, scope: "all", total, ...r, provider: provider.name, done: r.remaining === 0, at: new Date().toISOString() };
+  await db.from("sms_settings").update({ last_run_at: summary.at, last_run_summary: summary, ...(summary.done ? { last_run_month: month } : {}) }).eq("id", true);
+  return summary;
 }
 
 /** هل المستخدم صاحب الطلب عضو في اللجنة؟ (من حسابه في قاعدة البيانات) */
@@ -314,7 +354,7 @@ Deno.serve(async (req) => {
         await db.from("sms_settings").update({ last_run_at: now.toISOString(), last_run_summary: { month, error: "لم يُضبط مزوّد الرسائل بعد", at: now.toISOString() } }).eq("id", true);
         return json({ skipped: "لم يُضبط مزوّد الرسائل بعد" });
       }
-      return json(await runMonth(db, provider, month));
+      return json(s.auto_scope === "all" ? await runMonthAll(db, provider, month, s.template ?? "") : await runMonth(db, provider, month));
     }
 
     /* ---------- طلبات لوحة الإدارة (اللجنة فقط) ---------- */
