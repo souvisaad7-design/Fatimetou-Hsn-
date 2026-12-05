@@ -9,10 +9,11 @@ import { supabase, errorMessage } from "../../services/supabase";
 import { currentMonth, lastMonths, monthLabel } from "../../lib/format";
 import { Badge, Button, Card, Empty } from "../../ui";
 import { callServer } from "./SmsAdmin";
-import { loadDirectoryLite, markPaidLite, type Person } from "./paymentDirectoryLite";
+import { loadDirectoryLite, markPaidLite, readRegistry, removeAddedMember, type Person } from "./paymentDirectoryLite";
+import { AddMemberModal } from "./AddMemberModal";
 
 const paidOf = (p: Person) => p.portal_paid || p.marked;
-const SOURCE = { portal: "بوابة الانتساب", association: "موقع الجمعية" } as const;
+const SOURCE = { portal: "بوابة الانتساب", association: "موقع الجمعية", added: "عضو مُضاف" } as const;
 const SMS = { sent: { label: "وصلت ✓", tone: "ok" }, failed: { label: "لم تصل ✗", tone: "bad" }, pending: { label: "قيد الإرسال", tone: "warn" } } as const;
 
 export function PaymentDirectory() {
@@ -26,6 +27,7 @@ export function PaymentDirectory() {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Person | "new" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,7 +41,11 @@ export function PaymentDirectory() {
         return;
       }
       setMissing(false);
-      setPeople((data ?? []) as Person[]);
+      const list = (data ?? []) as Person[];
+      const known = new Set(list.map((x) => x.phone));
+      const reg = await readRegistry().catch(() => ({ list: [] as Array<{ n: string; p: string }> }));
+      for (const r of reg.list) if (!known.has(r.p)) list.push({ phone: r.p, name: r.n, source: "added", portal_paid: false, marked: false, marked_at: null, sms_status: null, sms_at: null });
+      setPeople(list);
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -47,6 +53,7 @@ export function PaymentDirectory() {
     }
   }, [month, toast]);
   useEffect(() => { setPicked(new Set()); void load(); }, [load]);
+  useEffect(() => { const h = () => void load(); window.addEventListener("awn:paydir-reload", h); return () => window.removeEventListener("awn:paydir-reload", h); }, [load]);
 
   const counts = useMemo(() => {
     const paid = people.filter(paidOf).length;
@@ -147,6 +154,7 @@ export function PaymentDirectory() {
           <option value="">كل المصادر</option>
           <option value="portal">بوابة الانتساب</option>
           <option value="association">موقع الجمعية</option>
+          <option value="added">أعضاء مُضافون</option>
         </select>
       </div>
 
@@ -166,8 +174,10 @@ export function PaymentDirectory() {
             {busy && busy.includes("/") ? `جارٍ الإرسال ${busy}` : `رسالة دفع لكل من لم يدفع (${people.filter((p) => !paidOf(p) && (!source || p.source === source)).length})`}
           </Button>
         )}
+        <Button variant="ghost" icon="plus" onClick={() => setEditing("new")}>إضافة عضو</Button>
         <Button variant="ghost" icon="download" disabled={!shown.length} onClick={exportCsv}>تنزيل (Excel)</Button>
       </div>
+      {editing && <AddMemberModal member={editing === "new" ? undefined : { n: editing.name ?? "", p: editing.phone }} onClose={(saved) => { setEditing(null); if (saved) void load(); }} />}
 
       {picked.size > 0 && (
         <div className="pd-bulk">
@@ -209,6 +219,11 @@ export function PaymentDirectory() {
                       ? <Button small variant="ghost" disabled={!!busy} onClick={() => void mark([p.phone], false)}>إلغاء الدفع</Button>
                       : <Button small icon="check" disabled={!!busy} onClick={() => void mark([p.phone], true)}>دفع</Button>)}
                     {!paidOf(p) && <Button small variant="ghost" icon="phone" disabled={!!busy} onClick={() => void remind([p])}>رسالة</Button>}
+                    {p.source === "added" && <Button small variant="ghost" icon="edit" disabled={!!busy} onClick={() => setEditing(p)}>تعديل</Button>}
+                    {p.source === "added" && <Button small variant="ghost" icon="close" disabled={!!busy} onClick={async () => {
+                      if (!window.confirm(`حذف العضو ${p.name ?? p.phone} من القائمة؟`)) return;
+                      try { await removeAddedMember(p.phone); toast("تم الحذف"); await load(); } catch (err) { toast(errorMessage(err)); }
+                    }}>حذف</Button>}
                   </td>
                 </tr>
               ))}

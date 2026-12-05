@@ -51,6 +51,26 @@ async function call(body) {
   return data;
 }
 
+/** الأعضاء المضافون من لوحة الإدارة («إضافة عضو»): نرسل لمن لم تصله رسالة هذا الشهر */
+async function sendAdded() {
+  const h = { apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` };
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/site_pages?select=body_ar,body_fr&slug=eq.paid-registry`, { headers: h });
+  if (!r.ok) return;
+  const row = (await r.json())[0];
+  const parse = (t) => { try { const v = JSON.parse(t || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const added = [...parse(row?.body_ar), ...parse(row?.body_fr)].filter((m) => /^[234]\d{7}$/.test(m?.p ?? ""));
+  if (!added.length) return;
+  const since = `${new Date().toISOString().slice(0, 7)}-01T00:00:00Z`;
+  const m = await fetch(`${SUPABASE_URL}/rest/v1/sms_messages?select=phone&status=eq.sent&kind=in.(broadcast,test)&created_at=gte.${since}&limit=20000`, { headers: h });
+  const done = new Set(m.ok ? (await m.json()).map((x) => x.phone) : []);
+  const todo = added.filter((x) => !done.has(x.p));
+  let ok = 0, bad = 0;
+  for (const x of todo) {
+    try { const res = await call({ action: "test", phone: x.p, name: x.n }); if (res.ok) ok++; else bad++; } catch { bad++; }
+  }
+  console.log(`👥 الأعضاء المضافون من اللوحة: ${added.length} — أُرسل الآن ${ok}${bad ? `، لم تصل ${bad}` : ""}، ووصلتهم من قبل ${added.length - todo.length}`);
+}
+
 const a = await call({ action: "audience" });
 console.log(`📊 المستلمون بلا تكرار: ${a.total} (منتسبو البوابة: ${a.portal}، إضافيون من موقع الجمعية: ${a.association} من ${a.assocTotal})`);
 if (a.assocError) console.log(`⚠️ قاعدة موقع الجمعية: ${a.assocError}`);
@@ -75,7 +95,7 @@ let last = a.last, lastRemaining = a.lastRemaining;
   }
 }
 if (last && String(last.created_at).slice(0, 7) === month && !force) {
-  if (!lastRemaining) { console.log(`ℹ️ أُرسلت رسالة للجميع هذا الشهر (${last.created_at.slice(0, 10)}) واكتملت. لا شيء جديد.`); process.exit(0); }
+  if (!lastRemaining) { console.log(`ℹ️ أُرسلت رسالة للجميع هذا الشهر (${last.created_at.slice(0, 10)}) واكتملت.`); await sendAdded(); process.exit(0); }
   id = last.id;
   console.log(`↻ نكمل إرسال هذا الشهر (بقي ${lastRemaining})`);
   ({ sent, failed, remaining } = await call({ action: "resume_broadcast", id }));
@@ -89,4 +109,5 @@ for (let i = 0; remaining > 0 && i < 40; i++) {
   sent += r.sent; failed += r.failed; remaining = r.remaining;
   console.log(`… أُرسلت ${sent}، فشلت ${failed}، بقي ${remaining}`);
 }
+await sendAdded();
 console.log(`🏁 انتهى: وصلت ${sent}، لم تصل ${failed}، بقي ${remaining}. التفاصيل في لوحة الإدارة ← SMS ← تقرير الإرسال.`);

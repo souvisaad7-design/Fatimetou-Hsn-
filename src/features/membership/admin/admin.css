@@ -161,6 +161,8 @@ button.ui-month { font: inherit; cursor: pointer; }
   background: var(--brand); color: var(--brand-ink); font: 700 0.9rem var(--f-body); box-shadow: 0 6px 16px -10px var(--brand);
 }
 .ad-top__add:hover { filter: brightness(1.08); }
+.ad-top__short { display: none; }
+.ad-top__add--alt { background: var(--surface); color: var(--brand); border: 2px solid var(--brand); box-shadow: none; }
 .ad-theme {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; cursor: pointer;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line); transition: transform .2s, border-color .15s;
@@ -250,7 +252,8 @@ button.ui-month { font: inherit; cursor: pointer; }
   .ad-table__actions { justify-content: flex-end !important; padding-top: 8px !important; }
   .ad-table-wrap { margin-inline: 0; padding-inline: 0; overflow: visible; }
   .ad-top__add span { display: none; }
-  .ad-top__add { width: 40px; padding: 0; justify-content: center; }
+  .ad-top__add { padding: 0 10px; gap: 3px; justify-content: center; font-size: 0.8rem; }
+  .ad-top__add .ad-top__short { display: inline; font-weight: 700; }
   .ad-hero h2 { font-size: 1.2rem; }
 }
 

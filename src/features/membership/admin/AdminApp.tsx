@@ -23,6 +23,7 @@ import { WhatsAppAdmin } from "./pages/WhatsAppAdmin";
 import { LiveAdmin } from "./pages/LiveAdmin";
 import { SiteAdmin } from "./pages/SiteAdmin";
 import { MemberFormModal } from "./forms";
+import { AddMemberModal } from "./pages/AddMemberModal";
 import "./admin.css";
 
 
@@ -146,6 +147,7 @@ function AdminShell({ session, onLogout }: { session: Session; onLogout: () => v
   const { theme, toggle } = useTheme();
   const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [addingMember, setAddingMember] = useState(false);
   const db = useDb();
   const stats = dashboardStats(db);
   const badges: Record<string, number> = { requests: supervisor ? stats.pending : stats.pending + stats.pendingPayments + stats.pendingDonations };
@@ -191,7 +193,12 @@ function AdminShell({ session, onLogout }: { session: Session; onLogout: () => v
           <div className="ad-top__actions">
             {!supervisor && (
               <button type="button" className="ad-top__add" onClick={() => setAdding(true)}>
-                <Icon name="plus" size={18} /> <span>إضافة منتسب</span>
+                <Icon name="plus" size={18} /> <span>إضافة منتسب</span><b className="ad-top__short">منتسب</b>
+              </button>
+            )}
+            {!supervisor && (
+              <button type="button" className="ad-top__add ad-top__add--alt" onClick={() => setAddingMember(true)}>
+                <Icon name="plus" size={18} /> <span>إضافة عضو</span><b className="ad-top__short">عضو</b>
               </button>
             )}
             <button type="button" className="ad-theme" onClick={toggle} aria-label={theme === "dark" ? "الوضع النهاري" : "الوضع الليلي"} title={theme === "dark" ? "الوضع النهاري" : "الوضع الليلي"}>
@@ -200,6 +207,7 @@ function AdminShell({ session, onLogout }: { session: Session; onLogout: () => v
           </div>
         </header>
         {adding && <MemberFormModal onClose={() => setAdding(false)} />}
+        {addingMember && <AddMemberModal onClose={(saved) => { setAddingMember(false); if (saved && current.id !== "paydir") go("paydir"); else if (saved) window.dispatchEvent(new Event("awn:paydir-reload")); }} />}
         <main className="ad-content">
           {current.id === "mylist" ? <MyList fixedListId={supervisor} />
             : current.id === "reminders" ? <Reminders fixedListId={supervisor} />
