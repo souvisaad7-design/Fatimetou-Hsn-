@@ -8,20 +8,36 @@
  */
 const SUPABASE_URL = "https://ddgqbyktpkrgewxrnrdf.supabase.co";
 const PUBLISHABLE_KEY = "sb_publishable_KzrQa_UxyZqpG5oeBSYc3Q__WdnoIQz"; // مفتاح عام (موجود في كود الموقع)
-const phone = (process.env.ADMIN_PHONE ?? "").replace(/\D/g, "").slice(-8);
-const password = process.env.ADMIN_PASSWORD ?? "";
+// تحويل الأرقام العربية/الفارسية (٠-٩ / ۰-۹) إلى أرقام لاتينية قبل أي شيء
+const latin = (v) => String(v ?? "").replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6F0));
+const phone = latin(process.env.ADMIN_PHONE).replace(/\D/g, "").slice(-8);
+const rawPassword = process.env.ADMIN_PASSWORD ?? "";
+const password = rawPassword.replace(/^[\s\u200e\u200f\u202a-\u202e\ufeff]+|[\s\u200e\u200f\u202a-\u202e\ufeff]+$/g, "");
 const mode = (process.env.MODE || "send").trim();
 const force = process.env.FORCE === "true";
 
 function fail(msg) { console.error(`❌ ${msg}`); process.exit(1); }
 if (!/^[234]\d{7}$/.test(phone) || !password) fail("أضف ADMIN_PHONE و ADMIN_PASSWORD في أسرار GitHub (Settings ← Secrets and variables ← Actions).");
 
-const login = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-  method: "POST", headers: { apikey: PUBLISHABLE_KEY, "Content-Type": "application/json" },
-  body: JSON.stringify({ email: `${phone}@members.awnwasanad.app`, password }),
-});
-const session = await login.json().catch(() => ({}));
-if (!login.ok || !session.access_token) fail(`تعذّر الدخول بحساب اللجنة: ${session.error_description ?? session.msg ?? login.status}`);
+async function tryLogin(pw) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST", headers: { apikey: PUBLISHABLE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: `${phone}@members.awnwasanad.app`, password: pw }),
+  });
+  return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+}
+// نجرّب كلمة المرور بعد إزالة المسافات الزائدة، ثم كما هي بالضبط وبالأرقام اللاتينية
+let attempt = null;
+for (const pw of [...new Set([password, rawPassword, latin(password)])].filter(Boolean)) {
+  attempt = await tryLogin(pw);
+  if (attempt.ok && attempt.data.access_token) break;
+}
+const session = attempt?.data ?? {};
+if (!attempt?.ok || !session.access_token) {
+  // تلميح آمن للتشخيص: لا يكشف الرقم ولا كلمة المرور
+  console.error(`ℹ️ الرقم المستعمل: ${phone.length} أرقام، ينتهي بـ ••${phone.slice(-2)} — طول كلمة المرور: ${password.length} حرفاً`);
+  fail(`تعذّر الدخول بحساب اللجنة: ${session.error_description ?? session.msg ?? attempt?.status}`);
+}
 console.log("✅ تم الدخول بحساب اللجنة");
 
 async function call(body) {
