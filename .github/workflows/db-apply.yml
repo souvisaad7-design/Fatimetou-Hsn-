@@ -1,0 +1,29 @@
+# تطبيق تحديثات قاعدة البيانات على مشروع البوابة تلقائياً (عند تغيير supabase/apply-next.txt أو يدوياً).
+# يحتاج سرّ SUPABASE_ACCESS_TOKEN.
+name: Apply database updates
+
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/apply-next.txt"]
+  workflow_dispatch:
+
+concurrency:
+  group: db-apply
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/apply-migrations.mjs
