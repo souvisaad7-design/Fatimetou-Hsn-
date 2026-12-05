@@ -18,6 +18,7 @@ import { PaymentsAdmin } from "./pages/PaymentsAdmin";
 import { RequestsAdmin } from "./pages/RequestsAdmin";
 import { SettingsAdmin } from "./pages/SettingsAdmin";
 import { SmsAdmin } from "./pages/SmsAdmin";
+import { PaymentDirectory } from "./pages/PaymentDirectory";
 import { WhatsAppAdmin } from "./pages/WhatsAppAdmin";
 import { LiveAdmin } from "./pages/LiveAdmin";
 import { SiteAdmin } from "./pages/SiteAdmin";
@@ -30,6 +31,7 @@ const NAV: Array<{ id: string; label: string; icon: IconName; supervisor?: boole
   { id: "mylist", label: "قائمتي", icon: "check", supervisor: true },
   { id: "reminders", label: "التذكيرات", icon: "bell", supervisor: true },
   { id: "sms", label: "التذكير برسوم الانتساب SMS", icon: "phone" },
+  { id: "paydir", label: "الأعضاء والدفع", icon: "wallet" },
   { id: "whatsapp", label: "واتساب", icon: "chat" },
   { id: "live", label: "البث المباشر", icon: "play" },
   { id: "requests", label: "الطلبات", icon: "inbox", supervisor: true },
@@ -208,6 +210,7 @@ function AdminShell({ session, onLogout }: { session: Session; onLogout: () => v
             : current.id === "campaigns" ? <CampaignsAdmin />
             : current.id === "settings" ? <SettingsAdmin />
             : current.id === "sms" ? <SmsAdmin />
+            : current.id === "paydir" ? <PaymentDirectory />
             : current.id === "whatsapp" ? <WhatsAppAdmin />
             : current.id === "live" ? <LiveAdmin />
             : current.id === "site" ? <SiteAdmin />

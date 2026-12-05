@@ -23,7 +23,7 @@ interface Row {
   created_at: string;
   sent_at: string | null;
 }
-interface Broadcast { id: string; total: number; created_at: string; status: string; month?: string | null; auto?: boolean }
+interface Broadcast { id: string; total: number; created_at: string; status: string; month?: string | null; auto?: boolean; purpose?: string | null }
 type Batch = { key: string; label: string; filter: { broadcast_id?: string; month?: string } };
 
 const STATUS = {
@@ -56,7 +56,7 @@ export function SmsReport({ memberName, onRetry }: {
     ]);
     const list: Batch[] = [];
     for (const x of (b.data ?? []) as Broadcast[]) {
-      list.push({ key: `b:${x.id}`, label: `رسالة للجميع — ${dateTime(x.created_at)} (${x.total})${x.auto ? " · تلقائية" : ""}`, filter: { broadcast_id: x.id } });
+      list.push({ key: `b:${x.id}`, label: `${x.purpose === "payment" ? "رسالة دفع (لمن لم يدفع)" : "رسالة للجميع"} — ${dateTime(x.created_at)} (${x.total})${x.auto ? " · تلقائية" : ""}`, filter: { broadcast_id: x.id } });
     }
     const months = [...new Set(((m.data ?? []) as Array<{ month: string }>).map((r) => r.month))];
     for (const mo of months) list.push({ key: `m:${mo}`, label: `تذكيرات ${monthLabel(mo)}`, filter: { month: mo } });

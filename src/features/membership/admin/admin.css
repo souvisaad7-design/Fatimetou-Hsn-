@@ -312,3 +312,25 @@ button.ui-month { font: inherit; cursor: pointer; }
 .sr-reasons { margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--danger) 25%, var(--line)); font-size: .88rem; }
 .sr-reasons ul { margin: 6px 0 0; padding-inline-start: 18px; }
 .sr-search { flex: 1; min-width: 180px; font: inherit; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+
+/* «الأعضاء والدفع» */
+.pd-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) { .pd-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pd-bulk { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 2px solid var(--brand, var(--line)); box-shadow: 0 6px 20px rgba(0,0,0,.08); }
+.pd-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ui-table tr.pd-paid td { background: color-mix(in srgb, var(--ok, #2e7d32) 7%, transparent); }
+.ui-table input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--brand, currentColor); }
+@media (max-width: 720px) {
+  .pd-table thead { display: none; }
+  .pd-table, .pd-table tbody { display: block; min-width: 0 !important; width: 100%; }
+  .pd-table tr { display: grid; grid-template-columns: 32px 1fr auto; grid-template-areas: "pick name pay" "pick phone sms" "pick src src" "act act act"; gap: 4px 8px; padding: 12px 6px; border-bottom: 1px solid var(--line); }
+  .pd-table td { display: block; padding: 0; border: 0; background: none !important; }
+  .pd-table .pd-pick { grid-area: pick; align-self: center; }
+  .pd-table .pd-name { grid-area: name; font-weight: 700; }
+  .pd-table .pd-phone { grid-area: phone; text-align: right; }
+  .pd-table .pd-src { grid-area: src; }
+  .pd-table .pd-pay { grid-area: pay; justify-self: end; }
+  .pd-table .pd-sms { grid-area: sms; justify-self: end; }
+  .pd-table .pd-actions { grid-area: act; justify-content: flex-start; margin-top: 4px; }
+  .ui-table.pd-table tr.pd-paid { background: color-mix(in srgb, var(--ok, #2e7d32) 7%, transparent); border-radius: 12px; }
+}

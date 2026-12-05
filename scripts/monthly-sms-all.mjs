@@ -60,10 +60,24 @@ if (!a.total) fail("لا يوجد مستلمون.");
 // منع التكرار: إن وُجد إرسال للجميع في هذا الشهر نكمله بدل إرسال جديد (إلا مع FORCE)
 const month = new Date().toISOString().slice(0, 7);
 let id, sent = 0, failed = 0, remaining = 0;
-if (a.last && String(a.last.created_at).slice(0, 7) === month && !force) {
-  if (!a.lastRemaining) { console.log(`ℹ️ أُرسلت رسالة للجميع هذا الشهر (${a.last.created_at.slice(0, 10)}) واكتملت. لا شيء جديد.`); process.exit(0); }
-  id = a.last.id;
-  console.log(`↻ نكمل إرسال هذا الشهر (بقي ${a.lastRemaining})`);
+// آخر «رسالة للجميع» (نتجاهل رسائل الدفع المرسلة لأشخاص محددين من صفحة «الأعضاء والدفع»)
+let last = a.last, lastRemaining = a.lastRemaining;
+{
+  const h = { apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` };
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/sms_broadcasts?select=id,created_at,status&or=(purpose.is.null,purpose.eq.all)&order=created_at.desc&limit=1`, { headers: h });
+  if (r.ok) {
+    last = (await r.json())[0] ?? null;
+    lastRemaining = 0;
+    if (last && last.status !== "done") {
+      const c = await fetch(`${SUPABASE_URL}/rest/v1/sms_messages?select=id&broadcast_id=eq.${last.id}&status=eq.pending`, { method: "HEAD", headers: { ...h, Prefer: "count=exact" } });
+      lastRemaining = Number((c.headers.get("content-range") ?? "").split("/")[1]) || 0;
+    }
+  }
+}
+if (last && String(last.created_at).slice(0, 7) === month && !force) {
+  if (!lastRemaining) { console.log(`ℹ️ أُرسلت رسالة للجميع هذا الشهر (${last.created_at.slice(0, 10)}) واكتملت. لا شيء جديد.`); process.exit(0); }
+  id = last.id;
+  console.log(`↻ نكمل إرسال هذا الشهر (بقي ${lastRemaining})`);
   ({ sent, failed, remaining } = await call({ action: "resume_broadcast", id }));
 } else {
   const r = await call({ action: "broadcast_all", confirm: true, ignoreAssocError: true });

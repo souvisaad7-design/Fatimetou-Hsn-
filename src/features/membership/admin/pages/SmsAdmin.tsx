@@ -68,7 +68,7 @@ const segments = (text: string) => {
 };
 const dateTime = (iso: string) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 
-async function callServer<T>(body: Record<string, unknown>): Promise<T> {
+export async function callServer<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke("sms-reminders", { body });
   if (error) {
     let msg = error.message;
