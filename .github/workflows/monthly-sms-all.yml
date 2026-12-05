@@ -1,0 +1,43 @@
+# رسالة SMS شهرية تلقائية لجميع الأعضاء والمنتسبين (البوابة + موقع الجمعية)
+# كل شهر يوم 1 الساعة 10:07 بتوقيت نواكشوط (= UTC). يمكن تشغيلها يدوياً من تبويب Actions للمعاينة أو الإرسال.
+# تحتاج سرّين في GitHub: ADMIN_PHONE و ADMIN_PASSWORD (حساب عضو في اللجنة).
+name: Monthly SMS to all members
+
+on:
+  schedule:
+    - cron: "7 10 1 * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "preview = عرض الأعداد فقط، send = إرسال"
+        type: choice
+        options: [preview, send]
+        default: preview
+      force:
+        description: "إرسال جديد حتى لو أُرسلت رسالة للجميع هذا الشهر"
+        type: boolean
+        default: false
+
+concurrency:
+  group: monthly-sms-all
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Send
+        run: node scripts/monthly-sms-all.mjs
+        env:
+          ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          MODE: ${{ github.event_name == 'schedule' && 'send' || inputs.mode }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || 'false' }}
