@@ -368,7 +368,7 @@ function PagesTab() {
   const [f, setF] = useState(EMPTY_PAGE);
   const [preview, setPreview] = useState(false);
   const load = useCallback(async () => {
-    const { data } = await supabase.from("site_pages").select("*").order("sort").order("created_at");
+    const { data } = await supabase.from("site_pages").select("*").not("slug", "like", "paid-%").order("sort").order("created_at");
     setItems((data ?? []) as SitePage[]);
   }, []);
   useEffect(() => { void load(); }, [load]);

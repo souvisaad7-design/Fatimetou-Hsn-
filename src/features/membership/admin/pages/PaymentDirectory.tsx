@@ -7,19 +7,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useToast } from "../../../../shared/toast";
 import { supabase, errorMessage } from "../../services/supabase";
 import { currentMonth, lastMonths, monthLabel } from "../../lib/format";
-import { Badge, Button, Card, Empty, Notice } from "../../ui";
+import { Badge, Button, Card, Empty } from "../../ui";
 import { callServer } from "./SmsAdmin";
+import { loadDirectoryLite, markPaidLite, type Person } from "./paymentDirectoryLite";
 
-interface Person {
-  phone: string;
-  name: string | null;
-  source: "portal" | "association";
-  portal_paid: boolean;
-  marked: boolean;
-  marked_at: string | null;
-  sms_status: "pending" | "sent" | "failed" | null;
-  sms_at: string | null;
-}
 const paidOf = (p: Person) => p.portal_paid || p.marked;
 const SOURCE = { portal: "بوابة الانتساب", association: "موقع الجمعية" } as const;
 const SMS = { sent: { label: "وصلت ✓", tone: "ok" }, failed: { label: "لم تصل ✗", tone: "bad" }, pending: { label: "قيد الإرسال", tone: "warn" } } as const;
@@ -41,8 +32,11 @@ export function PaymentDirectory() {
     try {
       const { data, error } = await supabase.rpc("sms_payment_directory", { p_month: month });
       if (error) {
-        if (/sms_payment_directory|PGRST202|could not find/i.test(error.message)) { setMissing(true); return; }
-        throw error;
+        if (!/sms_payment_directory|PGRST202|could not find/i.test(error.message)) throw error;
+        // دوال قاعدة البيانات غير مفعّلة: نستعمل الطريقة التي لا تحتاج أي تعديل
+        setMissing(true);
+        setPeople(await loadDirectoryLite(month));
+        return;
       }
       setMissing(false);
       setPeople((data ?? []) as Person[]);
@@ -82,8 +76,11 @@ export function PaymentDirectory() {
     if (!phones.length) return;
     setBusy(paid ? "mark" : "unmark");
     try {
-      const { error } = await supabase.rpc("sms_mark_paid", { p_phones: phones, p_month: month, p_paid: paid });
-      if (error) throw error;
+      if (missing) await markPaidLite(month, phones, paid);
+      else {
+        const { error } = await supabase.rpc("sms_mark_paid", { p_phones: phones, p_month: month, p_paid: paid });
+        if (error) throw error;
+      }
       toast(paid ? `تم تأكيد الدفع لـ ${phones.length}` : `أُزيل تأكيد الدفع عن ${phones.length}`);
       setPeople((list) => list.map((p) => phones.includes(p.phone) ? { ...p, marked: paid, marked_at: paid ? new Date().toISOString() : null } : p));
       setPicked(new Set());
@@ -100,13 +97,24 @@ export function PaymentDirectory() {
     if (!window.confirm(`إرسال رسالة الدفع (${monthLabel(month)}) إلى ${phones.length} رقم لم يدفع؟`)) return;
     setBusy(`0/${phones.length}`);
     try {
-      const { data: id, error } = await supabase.rpc("sms_queue_payment_reminder", { p_phones: phones, p_month: month });
-      if (error) throw error;
-      let sent = 0, failed = 0, remaining = phones.length;
-      for (let i = 0; remaining > 0 && i < 40; i++) {
-        const r = await callServer<{ sent: number; failed: number; remaining: number }>({ action: "resume_broadcast", id });
-        sent += r.sent; failed += r.failed; remaining = r.remaining;
-        setBusy(`${sent + failed}/${phones.length}`);
+      let sent = 0, failed = 0, remaining = 0;
+      if (missing) {
+        // رسالة لكل رقم عبر دالة SMS الموجودة
+        for (const ph of phones) {
+          const who = people.find((x) => x.phone === ph);
+          try { const r = await callServer<{ ok: boolean }>({ action: "test", phone: ph, name: who?.name ?? "" }); if (r.ok) sent++; else failed++; }
+          catch { failed++; }
+          setBusy(`${sent + failed}/${phones.length}`);
+        }
+      } else {
+        const { data: id, error } = await supabase.rpc("sms_queue_payment_reminder", { p_phones: phones, p_month: month });
+        if (error) throw error;
+        remaining = phones.length;
+        for (let i = 0; remaining > 0 && i < 40; i++) {
+          const r = await callServer<{ sent: number; failed: number; remaining: number }>({ action: "resume_broadcast", id });
+          sent += r.sent; failed += r.failed; remaining = r.remaining;
+          setBusy(`${sent + failed}/${phones.length}`);
+        }
       }
       toast(`وصلت ${sent}${failed ? `، لم تصل ${failed}` : ""}${remaining ? `، بقي ${remaining}` : ""}`);
       setPicked(new Set());
@@ -127,15 +135,6 @@ export function PaymentDirectory() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
   };
-
-  if (missing) {
-    return (
-      <Card title="الأعضاء والدفع">
-        <Notice tone="warn">هذه الصفحة تحتاج تفعيلاً لمرة واحدة في قاعدة البيانات (كود SQL). بعد تشغيله اضغط «تحديث».</Notice>
-        <div className="ad-toolbar ad-mt"><Button icon="retry" onClick={() => void load()}>تحديث</Button></div>
-      </Card>
-    );
-  }
 
   return (
     <Card title="الأعضاء والدفع: بوابة الانتساب + موقع الجمعية"
