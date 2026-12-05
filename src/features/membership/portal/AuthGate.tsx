@@ -17,7 +17,9 @@ import { RegisterPage } from "./pages/RegisterPage";
  */
 export function AuthGate({ onLogin }: { onLogin: (m: Member) => void }) {
   useLang();
-  const [view, setView] = useState<"login" | "register">("login");
+  // رابط مباشر لصفحة التسجيل: …/#/register أو …/?register
+  const [view, setView] = useState<"login" | "register">(() =>
+    /^#\/?(register|join|tasjil)\b/i.test(window.location.hash) || /[?&](register|join)\b/i.test(window.location.search) ? "register" : "login");
   if (view === "register") {
     return (
       <div className="pt-gate">
