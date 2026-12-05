@@ -9,6 +9,7 @@ import { useDb } from "../../hooks/useDb";
 import { supabase, errorMessage } from "../../services/supabase";
 import { currentMonth, monthLabel } from "../../lib/format";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Notice } from "../../ui";
+import { SmsReport } from "./SmsReport";
 
 interface SmsSettings {
   enabled: boolean;
@@ -447,6 +448,9 @@ export function SmsAdmin() {
         </div>
         <p className="ad-muted ad-small">كل ضغطة ترسل حوالي 250 رسالة؛ إن كان العدد أكبر يظهر زر «متابعة الإرسال» لإكمال الباقي دون تكرار.</p>
       </Card>
+
+      {/* تقرير الإرسال: من وصلته ومن لم تصله */}
+      <SmsReport memberName={memberName} onRetry={async (id) => { const r = await callServer<{ ok: boolean }>({ action: "retry", id }); void load(); return r; }} />
 
       {/* السجل */}
       <Card title="سجل الإرسال" actions={
